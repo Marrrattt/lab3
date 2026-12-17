@@ -1,6 +1,7 @@
 """SQL: identifiers are allowlisted and quoted; all values are parameters."""
 import json
 import logging
+import math
 from pathlib import Path
 
 import psycopg
@@ -34,10 +35,13 @@ def load_config():
 
 
 def connect(username, password):
-    if not username or not password or "\0" in username or "\0" in password:
+    if not isinstance(username, str) or not isinstance(password, str) or not username or not password or "\0" in username or "\0" in password:
         raise InputError("Логин и пароль должны быть непустыми и не содержать NUL.")
+    if username != "bookstore_user":
+        raise InputError("Войдите под учётной записью bookstore_user.")
     return psycopg.connect(**load_config(), user=username, password=password,
-                           autocommit=True, row_factory=dict_row)
+                           autocommit=True, row_factory=dict_row,
+                           options="-c statement_timeout=5000 -c lock_timeout=3000")
 
 
 def columns_for(table):
@@ -52,13 +56,23 @@ def validate_fields(table, data, *, writable=False, allow_empty=False):
         raise InputError("Введите непустой JSON-объект с названиями колонок.")
     if any(key not in allowed or (writable and key == "id") for key in data):
         raise InputError("Недопустимая колонка. Поле id нельзя задавать или изменять.")
-    if any(isinstance(value, (dict, list)) for value in data.values()):
+    if any(not valid_scalar(value) for value in data.values()):
         raise InputError("Значения полей должны быть числами, строками или null.")
 
 
+def valid_scalar(value):
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return "\0" not in value
+    if type(value) is int:
+        return True
+    return type(value) is float and math.isfinite(value)
+
+
 def nonempty_list(value):
-    if not isinstance(value, list) or not value:
-        raise InputError("Введите непустой JSON-массив.")
+    if not isinstance(value, list) or not 1 <= len(value) <= 500:
+        raise InputError("Введите JSON-массив от 1 до 500 элементов.")
 
 
 class Store:
@@ -72,7 +86,7 @@ class Store:
         try:
             cursor.execute(query, values)
         except Exception:
-            logger.exception("SQL FAILED: %s", template)
+            logger.warning("SQL_FAILED %s", template)
             raise
         logger.info("SQL OK: %s", template)
         print("Запрос выполнен." if template.startswith("SELECT") else
@@ -113,7 +127,7 @@ class Store:
         if not isinstance(column, str) or column not in columns_for(table):
             raise InputError("Выберите колонку фильтра из списка.")
         nonempty_list(values)
-        if any(value is None or isinstance(value, (dict, list)) for value in values):
+        if any(value is None or not valid_scalar(value) for value in values):
             raise InputError("Для IN нужны отдельные непустые значения, без null и вложенных массивов.")
         assignments = sql.SQL(", ").join(
             sql.SQL("{} = %s").format(sql.Identifier(key)) for key in changes)
@@ -141,6 +155,8 @@ class Store:
 
     def insert_many(self, table, rows):
         nonempty_list(rows)
+        for row in rows:
+            validate_fields(table, row, writable=True)
         with self.connection.transaction():
             return [{"id": self._insert(table, row)} for row in rows]
 

@@ -1,7 +1,9 @@
-.git
-.env
-logs
-__pycache__
-**/__pycache__
-README.md
-CHECKS.md
+*
+!app/
+!app/**
+!postgres/
+!postgres/**
+!sql/
+!sql/**
+**/__pycache__/
+**/*.pyc

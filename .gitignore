@@ -1,6 +1,6 @@
-.env
-.venv/
+/logs/
 __pycache__/
-*.pyc
-logs/*
-!logs/.gitkeep
+*.py[cod]
+*.docx
+.venv/
+.env.local
