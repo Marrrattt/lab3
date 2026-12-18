@@ -6,7 +6,7 @@ from pathlib import Path
 import secrets
 import threading
 import time
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from database import Store, TABLES, InputError, connect
 from reporting import configure_logging, failure, friendly_error, success
@@ -115,16 +115,17 @@ class Handler(BaseHTTPRequestHandler):
                 session["touched"] = time.monotonic()
             return session
 
-    def send_file(self, path, content_type):
+    def send_file(self, path, content_type, *, status=200):
         try:
             body = path.read_bytes()
         except OSError:
             self.respond(404, {"error": "Файл не найден."})
             return
-        self.respond(200, body, content_type=content_type)
+        self.respond(status, body, content_type=content_type)
 
     def do_GET(self):
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         if path in STATIC:
             filename, content_type = STATIC[path]
             self.send_file(ROOT / filename, content_type)
@@ -153,8 +154,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path in PAGES:
             if not session:
                 self.redirect("/login")
-            else:
-                self.send_file(ROOT / "index.html", "text/html")
+                return
+            tables = parse_qs(url.query, keep_blank_values=True).get("table", [])
+            if path != "/home" and tables and (len(tables) != 1 or tables[0] not in TABLES):
+                self.send_file(ROOT / "index.html", "text/html", status=400)
+                return
+            self.send_file(ROOT / "index.html", "text/html")
         elif path == "/api/session":
             if not session:
                 self.respond(401, {"error": "Войдите в базу данных."})

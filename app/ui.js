@@ -13,7 +13,7 @@ const titles = {
 const references = {author_id: "authors", customer_id: "customers", order_id: "orders", book_id: "books"};
 const statuses = {new: "Новый", paid: "Оплачен", shipped: "Отправлен", cancelled: "Отменён"};
 const sections = {"/home": "Главная", "/browse": "Просмотр", "/add": "Добавление", "/edit": "Изменение"};
-const table = Object.hasOwn(names, query.get("table")) ? query.get("table") : "books";
+const table = query.get("table") ?? "books";
 const booksUrl = path => path + "?table=" + table;
 let session;
 let columns;
@@ -407,20 +407,26 @@ async function start() {
   header();
   document.title = sections[page] + " — Переплёт";
   if (page === "/home") return home();
-  columns = session.tables[table];
   const panel = el("section", "workspace");
   const heading = el("div", "heading");
   heading.append(el("h1", "", sections[page]));
-  if (page === "/browse") heading.append(link("+ Добавить", booksUrl("/add"), "primary"));
-  else heading.append(link("К таблице →", booksUrl("/browse")));
+  const validTable = query.getAll("table").length <= 1 &&
+    Object.hasOwn(names, table) && Object.hasOwn(session.tables, table);
   const tabs = el("div", "tabs");
   for (const [key, name] of Object.entries(names)) {
     const tab = link(name, page + "?table=" + key);
-    if (key === table) tab.setAttribute("aria-current", "page");
+    if (validTable && key === table) tab.setAttribute("aria-current", "page");
     tabs.append(tab);
   }
   panel.append(heading, tabs, message);
   app.append(panel);
+  if (!validTable) {
+    notice("Таблица недоступна. Выберите одну из таблиц выше.");
+    return;
+  }
+  if (page === "/browse") heading.append(link("+ Добавить", booksUrl("/add"), "primary"));
+  else heading.append(link("К таблице →", booksUrl("/browse")));
+  columns = session.tables[table];
   const needed = columns.filter(key => references[key]);
   if (page === "/add" && table === "orders") needed.push("book_id");
   for (const key of needed) {
